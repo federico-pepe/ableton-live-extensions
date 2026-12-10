@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "module": "nodenext","target": "esnext","moduleResolution": "nodenext",
+    "outDir": "./dist","rootDir": "./src","strict": true,"esModuleInterop": true,"types": ["node"],"skipLibCheck": true
+  },
+  "include": ["src/**/*"],
+  "exclude": ["src/**/*.test.ts"]
+}

@@ -33,6 +33,7 @@ A big thank you to **Rain** and **Jackie** for helping me building the **Bird Ga
 | Name | Version | Description | Download | Source |
 |---|---|---|---|---|
 | Arrangement Helper | 0.0.8 | Builds structured arrangements with named, colored sections on a MIDI track. *⚠️ Please read the current known limitations in the extension's README file.* | [⬇️ Download](download/Arrangement-Helper-0.0.8.ablx) | [🏗️ Source](extensions/arrangement-helper) |
+| Audio to MIDI ✨ | 1.0.1 | The evolution of Basic Pitch: converts audio clips to MIDI with a choice of models (Basic Pitch, Dettato, MuScriptor), one right-click entry per model, one MIDI track per recognized instrument. Models run locally; all but Basic Pitch download on first use. *⚠️ MuScriptor weights are non-commercial (CC BY-NC 4.0). Tested on macOS only.* | [⬇️ Download](download/Audio-to-MIDI-1.0.1.ablx) | [🏗️ Source](extensions/audio-to-midi-improved) |
 | Basic Pitch ✨ | 1.0.3 | Converts audio clips to MIDI using Spotify's Basic Pitch neural network, fully offline (macOS & Windows) | [⬇️ Download](download/Basic-Pitch-1.0.3.ablx) | [🏗️ Source](extensions/spotify-basic-pitch) |
 | Bird Game | 1.1.0 | A just-for-fun game inspired by Flappy Bird that turns your run into a MIDI clip (macOS & Windows) | [⬇️ Download](download/bird-game-1.1.0.ablx) | [🏗️ Source](extensions/bird-game) |
 | Chord Progression Helper | 0.5.1 | Builds chord progressions from any key and writes them as a MIDI clip | [⬇️ Download](download/Chord-Progression-Helper-0.5.1.ablx) | [🏗️ Source](extensions/chord-progression-helper) |
@@ -51,6 +52,15 @@ A big thank you to **Rain** and **Jackie** for helping me building the **Bird Ga
 ---
 
 # Changelog
+
+## December 10, 2026
+
+### Audio to MIDI 1.0.1
+- **Evolution of Basic Pitch** — Basic Pitch is now one of five models in the new Audio to MIDI extension (the original Basic Pitch extension stays available)
+- **New models** — Dettato, Dettato + Instruments and MuScriptor (Small and Medium), all run locally with ONNX Runtime
+- **One right-click entry per model** — "Audio to MIDI: Basic Pitch", "Audio to MIDI: Dettato + Instruments", and so on; no picker dialog
+- **Instrument tracks** — Each MIDI track is named after the recognized instrument (Drums, Trumpet, Electric Piano, ...)
+- **Model downloads** — Dettato and MuScriptor models download on first use and are checked against SHA-256 hashes. The package is about 75 MB because it bundles ONNX Runtime
 
 ## June 28, 2026
 

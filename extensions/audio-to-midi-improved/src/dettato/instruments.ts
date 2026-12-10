@@ -1,0 +1,91 @@
+/**
+ * The grouper's instrument vocabulary: 73 instruments, each with its General MIDI programs and families.
+ * Generated from dettato/grouper/instruments.py (https://github.com/kobimusic/dettato, Apache-2.0).
+ * A track is written with the first program of its instrument; families drive the expected-credit naming in the decode.
+ */
+
+export const TABLE: [string, number[], string[]][] = [
+  ["piano", [0, 1, 2, 3], ["keys"]],
+  ["electric_piano", [4, 5], ["keys"]],
+  ["harpsichord", [6], ["keys"]],
+  ["clavinet", [7], ["keys"]],
+  ["harp", [46], ["keys", "plucked"]],
+  ["celesta", [8], ["mallets", "keys"]],
+  ["glockenspiel", [9], ["mallets"]],
+  ["music_box", [10], ["mallets"]],
+  ["vibraphone", [11], ["mallets"]],
+  ["marimba", [12], ["mallets"]],
+  ["xylophone", [13], ["mallets"]],
+  ["tubular_bells", [14], ["mallets"]],
+  ["dulcimer", [15], ["plucked", "mallets"]],
+  ["kalimba", [108], ["mallets"]],
+  ["tinkle_bell", [112], ["mallets"]],
+  ["steel_drums", [114], ["mallets"]],
+  ["organ", [16, 17, 18], ["organ"]],
+  ["church_organ", [19], ["organ"]],
+  ["reed_organ", [20], ["organ"]],
+  ["accordion", [21, 23], ["organ"]],
+  ["harmonica", [22], ["organ", "reeds"]],
+  ["acoustic_guitar", [24, 25], ["plucked"]],
+  ["electric_guitar", [26, 27, 28, 29, 30, 31], ["plucked"]],
+  ["sitar", [104], ["plucked"]],
+  ["banjo", [105], ["plucked"]],
+  ["shamisen", [106], ["plucked"]],
+  ["koto", [107], ["plucked"]],
+  ["double_bass", [32, 43], ["bass", "strings"]],
+  ["electric_bass", [33, 34, 35, 36, 37], ["bass"]],
+  ["synth_bass", [38, 39], ["bass", "synth"]],
+  ["violin", [40, 110], ["strings"]],
+  ["viola", [41], ["strings"]],
+  ["cello", [42], ["strings"]],
+  ["string_ensemble", [44, 45, 48, 49], ["strings"]],
+  ["synth_strings", [50, 51], ["strings", "synth"]],
+  ["voice", [52, 53], ["voice"]],
+  ["synth_voice", [54], ["voice", "synth"]],
+  ["trumpet", [56, 59], ["brass"]],
+  ["trombone", [57], ["brass"]],
+  ["tuba", [58], ["brass"]],
+  ["french_horn", [60], ["brass"]],
+  ["brass_section", [61], ["brass"]],
+  ["synth_brass", [62, 63], ["brass", "synth"]],
+  ["soprano_sax", [64], ["reeds"]],
+  ["alto_sax", [65], ["reeds"]],
+  ["tenor_sax", [66], ["reeds"]],
+  ["baritone_sax", [67], ["reeds"]],
+  ["oboe", [68], ["reeds"]],
+  ["english_horn", [69], ["reeds"]],
+  ["bassoon", [70], ["reeds"]],
+  ["clarinet", [71], ["reeds"]],
+  ["bagpipe", [109], ["reeds"]],
+  ["shanai", [111], ["reeds"]],
+  ["piccolo", [72], ["flutes"]],
+  ["flute", [73], ["flutes"]],
+  ["recorder", [74], ["flutes"]],
+  ["pan_flute", [75], ["flutes"]],
+  ["blown_bottle", [76], ["flutes"]],
+  ["shakuhachi", [77], ["flutes"]],
+  ["whistle", [78], ["flutes"]],
+  ["ocarina", [79], ["flutes"]],
+  ["orchestra_hit", [55], ["synth"]],
+  ["synth_lead", [80, 81, 82, 83, 84, 85, 86, 87], ["synth"]],
+  ["synth_pad", [88, 89, 90, 91, 92, 93, 94, 95], ["synth"]],
+  ["synth_fx", [96, 97, 98, 99, 100, 101, 102, 103], ["synth"]],
+  ["timpani", [47], ["percussion"]],
+  ["agogo", [113], ["percussion"]],
+  ["woodblock", [115], ["percussion"]],
+  ["taiko", [116], ["percussion"]],
+  ["melodic_tom", [117], ["percussion"]],
+  ["synth_drum", [118], ["percussion", "synth"]],
+  ["reverse_cymbal", [119], ["percussion"]],
+  ["sound_effect", [120, 121, 122, 123, 124, 125, 126, 127], ["sfx"]],
+];
+
+export const INSTRUMENTS = TABLE.map((r) => r[0]);
+export const K = INSTRUMENTS.length;
+/** The GM program a track of each instrument is written with. */
+export const PROGRAM = TABLE.map((r) => r[1][0]);
+
+/** CREDIT[predicted][true]: 1 for the same instrument, 0.5 when they share a family, else 0. */
+export const CREDIT: Float64Array[] = INSTRUMENTS.map((a, i) =>
+  Float64Array.from(INSTRUMENTS, (b, j) => (i === j ? 1 : TABLE[i][2].some((f) => TABLE[j][2].includes(f)) ? 0.5 : 0)),
+);
