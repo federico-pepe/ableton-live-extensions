@@ -8,6 +8,7 @@ import {
   initialize,
   AudioTrack,
   ClipSlot,
+  Simpler,
   type ActivationContext,
   type Handle,
 } from "@ableton-extensions/sdk";
@@ -68,7 +69,7 @@ function isArrangementSelection(arg: unknown): arg is ArrangementSelectionArg {
 }
 
 // ── Version ───────────────────────────────────────────────────────────────────
-const VERSION = "1.1.3";
+const VERSION = "1.2.0";
 
 // ── OAuth constants ────────────────────────────────────────────────────────────
 // TODO: Replace with the client_id from your registered Public Freesound app.
@@ -669,6 +670,7 @@ export async function activate(activation: ActivationContext) {
   for (const scope of ["AudioTrack", "AudioTrack.ArrangementSelection"] as const) {
     context.ui.registerContextMenuAction(scope, "Find samples", "freesound.open");
   }
+  context.ui.registerContextMenuAction("Simpler", "Find samples", "freesound.openInSimpler");
 
   context.commands.registerCommand(
     "freesound.open",
@@ -721,6 +723,40 @@ export async function activate(activation: ActivationContext) {
         }
       }
 
+      await runFlow({ track, arrangementStartTime });
+    },
+  );
+
+  context.commands.registerCommand(
+    "freesound.openInSimpler",
+    async (arg: unknown) => {
+      let simpler: Simpler<"1.0.0">;
+      try {
+        simpler = context.getObjectFromHandle(arg as Handle, Simpler);
+      } catch (err) {
+        console.error("[freesound-sampler] Failed to get Simpler:", err);
+        try {
+          await context.ui.showModalDialog(
+            `data:text/html,${encodeURIComponent(makeErrorHtml("Could not resolve Simpler. Make sure you right-clicked a Simpler device."))}`,
+            480, 200,
+          );
+        } catch { /* dismissed */ }
+        return;
+      }
+      await runFlow({ simpler });
+    },
+  );
+
+  // Shared dialog → download → import flow. Target is a track (new audio clip)
+  // or a Simpler (replace its sample).
+  async function runFlow(target: {
+    track?: AudioTrack<"1.0.0">;
+    arrangementStartTime?: number | null;
+    simpler?: Simpler<"1.0.0">;
+  }): Promise<void> {
+      const track = target.track ?? null;
+      const simpler = target.simpler ?? null;
+      const arrangementStartTime = target.arrangementStartTime ?? null;
       const storageDir = context.environment.storageDirectory;
       const soundsDir = storageDir
         ? path.join(storageDir, "sounds")
@@ -836,6 +872,11 @@ export async function activate(activation: ActivationContext) {
               await update("Creating audio clip…", 90);
 
               const filePath = existing ?? path.join(soundsDir, baseName + fileExt);
+              if (simpler) {
+                await update("Loading into Simpler…", 90);
+                console.log("[freesound-sampler] Loading into Simpler:", filePath);
+                await simpler.replaceSample(filePath);
+              } else if (track) {
               console.log("[freesound-sampler] Creating clip from:", filePath);
               let clip;
               if (arrangementStartTime !== null) {
@@ -861,6 +902,7 @@ export async function activate(activation: ActivationContext) {
               const suffix = ` [FS#${result.id} · ${result.licenseShort}]`;
               const clipName = result.name.slice(0, 64 - suffix.length) + suffix;
               context.withinTransaction(() => { clip.name = clipName; });
+              }
 
               await appendImport(storageDir, {
                 id: result.id,
@@ -868,7 +910,7 @@ export async function activate(activation: ActivationContext) {
                 username: result.username,
                 license: result.license,
                 soundPageUrl: result.soundPageUrl,
-                trackName: track.name,
+                trackName: track?.name ?? simpler?.name ?? "Simpler",
                 sessionId,
                 importedAt: new Date().toISOString(),
               });
@@ -894,6 +936,5 @@ export async function activate(activation: ActivationContext) {
 
         return; // Exit the loop after a completed (or failed) import.
       }
-    },
-  );
+  }
 }

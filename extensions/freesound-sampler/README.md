@@ -3,7 +3,7 @@
 ![Freesound Sampler](../../images/Ableton%20Extension%20-%20FreeSound%20Sampler.png)
 ![Freesound Sampler 2](../../images/Ableton%20Extension%20-%20FreeSound%20Sampler%202.png)
 
-[⬇️ Download](../../download/Freesound-Sampler-1.1.3.ablx)
+[⬇️ Download](../../download/Freesound-Sampler-1.2.0.ablx)
 
 Search Freesound and download sounds directly into your Ableton Live tracks.
 
@@ -31,6 +31,8 @@ Search Freesound and download sounds directly into your Ableton Live tracks.
 2. Click **Log in with Freesound**, then click **Copy Authorization URL** and paste it into your browser. Log in with your Freesound account, authorize the extension, and copy the authorization code shown. Paste it back into the extension and click **Connect**.
 3. Enter a search query (e.g., "drums", "pad", "vintage") and click **Search**.
 4. Press ▶ on any result to preview it, then click the card to download and import the clip.
+
+**Load straight into Simpler:** right-click a **Simpler** device and choose **Find samples**. The chosen sound replaces the sample loaded in that Simpler.
 
 > Without logging in, you can still search using an optional API key — downloads will be 128 kbps MP3 previews. Logging in unlocks original-quality files.
 
