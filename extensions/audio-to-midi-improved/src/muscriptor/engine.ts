@@ -8,6 +8,7 @@
 
 import * as path from "path";
 import { createRequire } from "module";
+import { withSession } from "../release.js";
 import {
   EOS_ID,
   NoteCollector,
@@ -157,11 +158,18 @@ export async function transcribe(
   opts: TranscribeOptions,
 ): Promise<TranscribedNote[]> {
   const ort = await loadOrt();
-  const sessionOpts = { executionProviders: ["cpu"], graphOptimizationLevel: "all" };
-  const cond = await ort.InferenceSession.create(opts.condModelPath, sessionOpts);
-  const lm = await ort.InferenceSession.create(opts.lmModelPath, sessionOpts);
-  const runner: ChunkRunner = new OnnxRunner(ort, cond, lm, ARCH[opts.variant]);
+  return withSession(ort, opts.condModelPath, (cond) =>
+    withSession(ort, opts.lmModelPath, (lm) =>
+      decodeChunks(new OnnxRunner(ort, cond, lm, ARCH[opts.variant]), samples, opts),
+    ),
+  );
+}
 
+async function decodeChunks(
+  runner: ChunkRunner,
+  samples: Float32Array,
+  opts: TranscribeOptions,
+): Promise<TranscribedNote[]> {
   const numChunks = Math.max(1, Math.ceil(samples.length / SEGMENT_SAMPLES));
   const tracker = new OpenNoteTracker();
   const collector = new NoteCollector();

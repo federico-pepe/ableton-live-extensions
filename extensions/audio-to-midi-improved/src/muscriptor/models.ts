@@ -82,20 +82,27 @@ export const VARIANTS: Record<MuscriptorVariant, VariantSpec> = {
     label: "Dettato",
     dir: path.join("dettato-onnx", "transcriber"),
     repo: "fpp-ableton/dettato-onnx",
-    revision: "cc88f0bcc584d0a4ca34f6b25bfe6569316d6685",
+    revision: "6a368357af3a07e0f61d138b89d774e025464f54",
     files: [
+      // files[0] / files[1] are read as cond / lm by modelPaths: the transcriber (with internal-state outputs) and the drum model
       {
-        name: "transcriber.onnx",
-        remote: "transcriber.onnx",
-        bytes: 81_872_338,
-        sha256: "b1ddbe0e64eeec21c1e745b2ea8af40c5da11abacde10e356d76868b3b189e11",
+        name: "transcriber-taps.onnx",
+        remote: "transcriber-taps.onnx",
+        bytes: 81_872_415,
+        sha256: "e15f791010bec6c420508cbd5db2c14ff6282a1dcf0c54db9d909bff6292c73c",
       },
-      // files[1] (read as "lm" by modelPaths) is the drum model
       {
         name: "drums.onnx",
         remote: "drums.onnx",
         bytes: 47_610_914,
         sha256: "3bb7679ab3993c4093d3076c682b14ffff0814fd1c66c57f5aec5214762e8e06",
+      },
+      // the evidence repairer (tools/export_evidence_onnx.py)
+      {
+        name: "evidence.onnx",
+        remote: "evidence.onnx",
+        bytes: 19_960_297,
+        sha256: "a57abdf549e0eaac0ccc1b1d3673c2713ae0987fe3ae0a4bfa529fa99b4ec6e9",
       },
     ],
   },
@@ -103,15 +110,9 @@ export const VARIANTS: Record<MuscriptorVariant, VariantSpec> = {
     label: "Dettato instruments",
     dir: path.join("dettato-onnx", "groups"),
     repo: "fpp-ableton/dettato-onnx",
-    revision: "cc88f0bcc584d0a4ca34f6b25bfe6569316d6685",
+    revision: "6a368357af3a07e0f61d138b89d774e025464f54",
     files: [
-      // files[0] / files[1] are read as cond / lm by modelPaths: the transcriber with internal-state outputs, the grouper network
-      {
-        name: "transcriber-taps.onnx",
-        remote: "transcriber-taps.onnx",
-        bytes: 81_872_415,
-        sha256: "e15f791010bec6c420508cbd5db2c14ff6282a1dcf0c54db9d909bff6292c73c",
-      },
+      // files[0] is read as cond by modelPaths: the grouper network; then its head weights
       {
         name: "grouper.onnx",
         remote: "grouper.onnx",

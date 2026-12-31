@@ -7,6 +7,7 @@
  */
 
 import { getRealm, loadOrt } from "../muscriptor/engine.js";
+import { withSession } from "../release.js";
 import { INSTRUMENTS, K, PROGRAM } from "./instruments.js";
 import { decodeTracks, type DecodeParams, type TrackHeadLayer } from "./groupDecode.js";
 import {
@@ -75,7 +76,6 @@ const SILENCE_PEAK = 1e-5;
 
 export interface Diagnostics {
   /** True when the features came from the first pass (no second pass over the audio). */
-  singlePass?: boolean;
   tuning: { delta: number; strength: number; shift: number; r: number };
   meta?: Float32Array;
   feat?: Float32Array;
@@ -90,7 +90,6 @@ export async function groupNotes(
 ): Promise<GroupedTrack[]> {
   const ort = await loadOrt();
   const realm = getRealm();
-  const sessOpts = { executionProviders: ["cpu"], graphOptimizationLevel: "all" };
   const progress = (label: string, f: number) => opts.onProgress?.(label, f);
   const hopFrac = opts.hopFrac ?? 0.25;
 
@@ -126,18 +125,20 @@ export async function groupNotes(
       for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i]));
       if (peak >= SILENCE_PEAK) active.push(s0);
     }
+    active = subWindows(active); // like the reference, the grouper reads the maps of every other window
     totalWindows = active.length * 2 + 1;
-    const session = await ort.InferenceSession.create(opts.transcriberPath, sessOpts);
     const avg = new MapAverager(lay);
-    for (const s0 of active) {
-      opts.signal?.throwIfAborted();
-      windowAudio(y, lay, s0, buf);
-      const input = new realm.Float32Array(WIN_SAMPLES);
-      input.set(buf);
-      const out = await session.run({ audio: new ort.Tensor("float32", input, [1, WIN_SAMPLES]) });
-      avg.add(s0, out.maps.data as Float32Array);
-      progress("Reading notes…", ++done / totalWindows);
-    }
+    await withSession(ort, opts.transcriberPath, async (session) => {
+      for (const s0 of active) {
+        opts.signal?.throwIfAborted();
+        windowAudio(y, lay, s0, buf);
+        const input = new realm.Float32Array(WIN_SAMPLES);
+        input.set(buf);
+        const out = await session.run({ audio: new ort.Tensor("float32", input, [1, WIN_SAMPLES]) });
+        avg.add(s0, out.maps.data as Float32Array);
+        progress("Reading notes…", ++done / totalWindows);
+      }
+    });
     ({ wsum, hann } = avg.weights());
     maps = avg.finish() as Record<Head, Float32Array>;
   }
@@ -159,19 +160,12 @@ export async function groupNotes(
   }
   if (ix.n === 0) return [];
 
-  // 4. transcriber internal states at the notes: from the first pass when it collected them, else a second pass
-  const streamed = reuse?.taps ? reuse.taps.featuresFor(nt, ix) : null;
-  let feat: Float32Array;
-  if (streamed) {
-    feat = streamed.feat;
-    if (diag) diag.singlePass = true;
-  } else {
-    const tapsSession = await ort.InferenceSession.create(opts.transcriberTapsPath, sessOpts);
-    // the grouper reads every other window's states (the reference's 4 s sub-hop)
-    const subActive = subWindows(active);
-    const subW = finalWeights(lay, subActive);
-    const gatherer = new TapGatherer(ix, T, subW.wsum, subW.hann);
-    totalWindows = done + subActive.length + 1;
+  // 4. transcriber internal states at the notes: a pass over every other window (the reference's 4 s sub-hop)
+  const subActive = subWindows(active);
+  const subW = finalWeights(lay, subActive);
+  const gatherer = new TapGatherer(ix, T, subW.wsum, subW.hann);
+  totalWindows = done + subActive.length + 1;
+  await withSession(ort, opts.transcriberTapsPath, async (tapsSession) => {
     for (const s0 of subActive) {
       opts.signal?.throwIfAborted();
       windowAudio(y, lay, s0, buf);
@@ -181,8 +175,8 @@ export async function groupNotes(
       gatherer.addWindow(frameOffset(s0, lay.gPad), WIN_FRAMES, out.hidden.data as Float32Array, out.stem.data as Float32Array);
       progress("Reading note features…", ++done / totalWindows);
     }
-    feat = gatherer.finish().feat;
-  }
+  });
+  const feat = gatherer.finish().feat;
   if (diag) diag.feat = feat;
 
   // 5. grouper network over 24 s windows
@@ -192,31 +186,32 @@ export async function groupNotes(
   const off = Float64Array.from({ length: ix.n }, (_, i) => meta[i * META_DIM + 1]);
   const pitch = Float64Array.from({ length: ix.n }, (_, i) => Math.round(meta[i * META_DIM + 2]));
   const audioI16 = toInt16(y);
-  const grouper = await ort.InferenceSession.create(opts.grouperPath, sessOpts);
   const agg = new PredictionAggregator(on, W, K, head.emb, head.d);
   const jobs = songWindows(on, W, W * head.window_hop, Math.min(head.max_notes, MAX_NOTES));
-  for (let w = 0; w < jobs.length; w++) {
-    opts.signal?.throwIfAborted();
-    const { t0, sel } = jobs[w];
-    const item =
-      buildWindow(audioI16, meta, feat, t0, W, sel) ??
-      buildWindow(audioI16, meta, feat, t0, W, [...sel, ...sel, ...sel, ...sel].slice(0, 4));
-    if (!item) continue;
-    // onnxruntime checks typed arrays against its own realm (see getRealm)
-    const inRealm = (x: Float32Array) => {
-      const c = new realm.Float32Array(x.length);
-      c.set(x);
-      return c;
-    };
-    const out = await grouper.run({
-      audio: new ort.Tensor("float32", inRealm(item.audio), [1, item.audio.length]),
-      notes: new ort.Tensor("float32", inRealm(item.notes), [1, MAX_NOTES, META_DIM]),
-      mask: new ort.Tensor("float32", inRealm(item.mask), [1, MAX_NOTES]),
-      feat: new ort.Tensor("float32", inRealm(item.feat), [1, MAX_NOTES, 3, FEAT_DIM]),
-    });
-    agg.add(t0, sel, out.inst.data as Float32Array, out.emb.data as Float32Array, out.h.data as Float32Array);
-    progress("Grouping instruments…", (done + (w + 1) / jobs.length) / totalWindows);
-  }
+  await withSession(ort, opts.grouperPath, async (grouper) => {
+    for (let w = 0; w < jobs.length; w++) {
+      opts.signal?.throwIfAborted();
+      const { t0, sel } = jobs[w];
+      const item =
+        buildWindow(audioI16, meta, feat, t0, W, sel) ??
+        buildWindow(audioI16, meta, feat, t0, W, [...sel, ...sel, ...sel, ...sel].slice(0, 4));
+      if (!item) continue;
+      // onnxruntime checks typed arrays against its own realm (see getRealm)
+      const inRealm = (x: Float32Array) => {
+        const c = new realm.Float32Array(x.length);
+        c.set(x);
+        return c;
+      };
+      const out = await grouper.run({
+        audio: new ort.Tensor("float32", inRealm(item.audio), [1, item.audio.length]),
+        notes: new ort.Tensor("float32", inRealm(item.notes), [1, MAX_NOTES, META_DIM]),
+        mask: new ort.Tensor("float32", inRealm(item.mask), [1, MAX_NOTES]),
+        feat: new ort.Tensor("float32", inRealm(item.feat), [1, MAX_NOTES, 3, FEAT_DIM]),
+      });
+      agg.add(t0, sel, out.inst.data as Float32Array, out.emb.data as Float32Array, out.h.data as Float32Array);
+      progress("Grouping instruments…", (done + (w + 1) / jobs.length) / totalWindows);
+    }
+  });
   const pred = agg.finish();
 
   // 6. decode

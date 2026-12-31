@@ -9,9 +9,9 @@ import {
   addPitchBendsToNoteEvents,
 } from "@spotify/basic-pitch";
 import decodeAudio from "audio-decode";
-import { runDettato, transcribeDrums, confidenceToVelocity } from "./dettato/engine.js";
+import { runDettato, repairDettato, transcribeDrums, confidenceToVelocity } from "./dettato/engine.js";
 import { groupNotes, type GrouperHead } from "./dettato/groupEngine.js";
-import { MIN_SOURCE_RATE as DRUM_MIN_RATE } from "./dettato/drums.js";
+import { MIN_SOURCE_RATE as DRUM_MIN_RATE, resampleSinc } from "./dettato/drums.js";
 import { transcribe as transcribeMuscriptor, SAMPLE_RATE as MUSCRIPTOR_SAMPLE_RATE } from "./muscriptor/engine.js";
 import {
   ensureModels,
@@ -22,6 +22,7 @@ import {
   type MuscriptorVariant,
 } from "./muscriptor/models.js";
 import type { TranscribedNote } from "./muscriptor/tokens.js";
+import { withTensorScope } from "./release.js";
 import type { Handle, NoteDescription } from "@ableton-extensions/sdk";
 import {
   initialize,
@@ -211,6 +212,7 @@ interface TrackNotes {
   notes: TrackNote[];
 }
 
+const MIN_PITCHED_NOTE_SEC = 0.03; // every pitched note lasts at least 30 ms before grouping (as in the reference)
 const MUSCRIPTOR_VELOCITY = 100; // the model does not predict velocity
 const MUSCRIPTOR_DRUM_LENGTH_SEC = 0.1;
 
@@ -484,7 +486,14 @@ export function activate(activation: ActivationContext) {
           const decoded = await decodeAudio(rawBuffer);
           const mono = toMono(decoded);
           const targetRate = isOnnxModel(model) ? MUSCRIPTOR_SAMPLE_RATE : BASIC_PITCH_SAMPLE_RATE;
-          const audioBuffer = resampleTo(targetRate, mono);
+          // The ONNX models hear 16 kHz audio: resample with a band-limited sinc (the box average used for Basic Pitch lets
+          // aliasing through and dulls the highs, which changes what the transcriber finds).
+          const audioBuffer = isOnnxModel(model)
+            ? ((): AudioLike => {
+                const data = resampleSinc(mono.getChannelData(0), mono.sampleRate, targetRate);
+                return { sampleRate: targetRate, numberOfChannels: 1, length: data.length, getChannelData: () => data };
+              })()
+            : resampleTo(targetRate, mono);
 
           console.log(
             `[Audio to MIDI] Decoded: ${decoded.numberOfChannels} ch, ` +
@@ -499,14 +508,12 @@ export function activate(activation: ActivationContext) {
           if (isDettato(model)) {
             const full = model === "dettato-full";
             update(`Running ${modelLabel} model…`, 20);
-            const paths = modelPaths(storageDir!, "dettato");
-            const groups = full ? modelPaths(storageDir!, "dettato-groups") : null;
-            const share = full ? 55 : 65; // progress share of the note pass
+            const paths = modelPaths(storageDir!, "dettato"); // cond = transcriber (with hidden states), lm = drums
+            const evidencePath = modelFilePath(storageDir!, "dettato", "evidence.onnx");
+            const share = full ? 40 : 50; // progress share of the transcriber pass
             let lastReportedPct = 20;
-            // In the full mode the same pass also collects the transcriber's internal states the grouper reads.
             const run = await runDettato(audioBuffer.getChannelData(0), {
               modelPath: paths.cond,
-              tapsModelPath: groups?.cond,
               signal,
               onProgress: (frac) => {
                 const displayPct = 20 + Math.round(frac * share);
@@ -517,26 +524,34 @@ export function activate(activation: ActivationContext) {
               },
             });
 
-            if (groups && run.decoded.length) {
+            update("Repairing notes…", 20 + share);
+            const repaired = run.decoded.length ? await repairDettato(run, evidencePath, { signal }) : [];
+            console.log(
+              `[Audio to MIDI] Dettato repairer: ${run.decoded.length} notes in, ${repaired.length} out ` +
+                `(${repaired.filter((r) => r.inserted).length} inserted).`,
+            );
+
+            if (full && repaired.length) {
+              const groups = modelPaths(storageDir!, "dettato-groups"); // cond = grouper network
               const head = JSON.parse(
                 fs.readFileSync(modelFilePath(storageDir!, "dettato-groups", "grouper-head.json"), "utf8"),
               ) as GrouperHead;
-              const notesIn = new Float64Array(run.decoded.length * 3);
-              run.decoded.forEach((n, i) => {
+              const notesIn = new Float64Array(repaired.length * 3);
+              repaired.forEach((n, i) => {
                 notesIn[i * 3] = n.onset;
-                notesIn[i * 3 + 1] = n.offset;
+                notesIn[i * 3 + 1] = Math.max(n.offset, n.onset + MIN_PITCHED_NOTE_SEC);
                 notesIn[i * 3 + 2] = n.pitch;
               });
-              let lastPct2 = 75;
+              let lastPct2 = 20 + share + 5;
               const grouped = await groupNotes(audioBuffer.getChannelData(0), notesIn, {
                 transcriberPath: paths.cond,
-                transcriberTapsPath: groups.cond,
-                grouperPath: groups.lm,
+                transcriberTapsPath: paths.cond,
+                grouperPath: groups.cond,
                 head,
                 prior: run.prior,
                 signal,
                 onProgress: (label, frac) => {
-                  const displayPct = 75 + Math.round(frac * 7);
+                  const displayPct = 20 + share + 5 + Math.round(frac * (82 - 20 - share - 5));
                   if (displayPct > lastPct2) {
                     lastPct2 = displayPct;
                     update(`${label} (${Math.round(frac * 100)}%)`, displayPct);
@@ -549,13 +564,14 @@ export function activate(activation: ActivationContext) {
               }));
             } else {
               tracks = groupByInstrument(
-                run.decoded.map((n) => ({
+                repaired.map((n) => ({
                   instrument: "Notes",
                   isDrum: false,
                   pitch: n.pitch,
                   startSeconds: n.onset,
                   endSeconds: n.offset,
-                  velocity: confidenceToVelocity(n.conf),
+                  // kept notes keep the velocity of the transcriber's confidence; an inserted note gets one from its score
+                  velocity: n.inserted ? confidenceToVelocity(n.score) : n.vel,
                 })),
               );
             }
@@ -602,7 +618,7 @@ export function activate(activation: ActivationContext) {
             });
             tracks = groupByInstrument(transcribed);
           } else {
-            tracks = await runBasicPitch(audioBuffer, clipName, update, signal);
+            tracks = await withTensorScope(() => runBasicPitch(audioBuffer, clipName, update, signal));
           }
 
           const totalNotes = tracks.reduce((n, t) => n + t.notes.length, 0);

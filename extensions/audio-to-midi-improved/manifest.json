@@ -2,6 +2,6 @@
     "name": "Audio to MIDI",
     "author": "Federico Pepe",
     "entry": "dist/extension.js",
-    "version": "1.0.1",
+    "version": "1.1.2",
     "minimumApiVersion": "1.0.0"
 }

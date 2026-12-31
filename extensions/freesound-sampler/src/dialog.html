@@ -536,6 +536,45 @@
     }
     .attr-meta { font-size: 10px; color: var(--fs-text-dim); margin-top: 2px; }
 
+    /* ── Search history ── */
+    #history-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-height: 0;
+    }
+    .history-item {
+      display: block;
+      width: 100%;
+      padding: 7px 10px;
+      font-family: inherit;
+      font-size: 11.5px;
+      text-align: left;
+      color: var(--fs-text);
+      background: var(--fs-bg-raised);
+      border: none;
+      border-left: 2px solid transparent;
+      cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .history-filters {
+      margin-top: 2px;
+      font-size: 10px;
+      color: var(--fs-text-dim);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .history-item:hover, .history-item:focus {
+      background: #eaeaf4;
+      border-left-color: var(--fs-accent);
+      outline: none;
+    }
+
     .attr-scope { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
     .attr-scope .label { margin-right: 2px; }
   </style>
@@ -548,6 +587,7 @@
       <div class="fs-logo"></div>
       <div class="header-actions">
         <button class="btn" onclick="showAbout()">About</button>
+        <button class="btn" onclick="showHistory()">History</button>
         <button class="btn" id="attributions-btn" onclick="showAttributions()">Attributions</button>
       </div>
     </div>
@@ -727,6 +767,27 @@
     </div>
   </div>
 
+  <!-- Search history -->
+  <div class="page hidden" id="page-history">
+    <div class="header">
+      <div class="fs-logo"></div>
+      <button class="btn" onclick="backToSearch()">← Back</button>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="label">Recent searches — click one to search again</div>
+
+    <div id="history-list"></div>
+    <div class="empty-state hidden" id="history-empty">
+      No recent searches.<br>Your latest searches will appear here.
+    </div>
+
+    <div class="footer">
+      <button class="btn" id="clear-history-btn" onclick="clearHistory()">Clear history</button>
+    </div>
+  </div>
+
   <!-- PHASE D — About -->
   <div class="page hidden" id="page-about">
     <div class="header">
@@ -762,7 +823,9 @@
 
   <script>
     // ── Messaging bridge ──────────────────────────────────────────────
+    // The history travels with every result, because the dialog can only send data when it closes.
     function sendResult(value) {
+      value._history = HISTORY;
       var msg = { method: "close_and_send", params: [JSON.stringify(value)] };
       if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.live) {
         window.webkit.messageHandlers.live.postMessage(msg);
@@ -770,11 +833,11 @@
         window.chrome.webview.postMessage(msg);
       }
     }
-    function cancel() { sendResult(null); }
+    function cancel() { sendResult({ _action: "cancel" }); }
 
     // ── Page switching ────────────────────────────────────────────────
     function showPage(id) {
-      ["page-search", "page-results", "page-attr", "page-about"].forEach(function(p) {
+      ["page-search", "page-results", "page-attr", "page-history", "page-about"].forEach(function(p) {
         document.getElementById(p).classList.toggle("hidden", p !== id);
       });
     }
@@ -1218,6 +1281,7 @@
     async function startSearch() {
       var f = collectFilters();
       if (!f.query) { setStatus("search-status", "Please enter a search query.", true); return; }
+      rememberSearch(f);
 
       var btn = document.getElementById("search-btn");
       btn.disabled = true;
@@ -1276,6 +1340,100 @@
         btn.disabled = false;
       }
     }
+
+    // ── Search history ────────────────────────────────────────────────
+    var HISTORY = []; // newest first
+    var MAX_HISTORY = 15;
+
+    // Form field for each saved filter, in the order shown in the list.
+    var FILTER_FIELDS = {
+      category: "category", subcategory: "subcategory", key: "key", bpmMin: "bpmmin", bpmMax: "bpmmax",
+      maxDur: "maxdur", channels: "channels", minRating: "minrating", license: "license", sortBy: "sortby"
+    };
+
+    function toHistoryEntry(f) {
+      var entry = { query: f.query };
+      Object.keys(FILTER_FIELDS).forEach(function(k) { if (f[k]) entry[k] = f[k]; });
+      if (Object.keys(f.timbre).length) entry.timbre = f.timbre;
+      return entry;
+    }
+    function historyKey(e) {
+      var timbre = e.timbre || {};
+      return JSON.stringify([e.query.toLowerCase()]
+        .concat(Object.keys(FILTER_FIELDS).map(function(k) { return e[k] || ""; }))
+        .concat(TIMBRE.map(function(n) { return timbre[n] || ""; })));
+    }
+    function rememberSearch(f) {
+      var entry = toHistoryEntry(f);
+      var key = historyKey(entry);
+      HISTORY = [entry].concat(HISTORY.filter(function(e) { return historyKey(e) !== key; })).slice(0, MAX_HISTORY);
+    }
+    function setField(id, value) {
+      var el = document.getElementById(id);
+      el.value = value || "";
+      if (el.tagName === "SELECT" && el.selectedIndex < 0) el.selectedIndex = 0; // option no longer exists
+    }
+    // Sets the whole form: filters that the entry does not have go back to "Any".
+    function restoreSearch(e) {
+      setField("query", e.query);
+      setField("category", e.category);
+      onCategoryChange(); // fills the subcategory options
+      Object.keys(FILTER_FIELDS).forEach(function(k) {
+        if (k !== "category") setField(FILTER_FIELDS[k], e[k]);
+      });
+      var timbre = e.timbre || {};
+      TIMBRE.forEach(function(n) { setField("tb-" + n, timbre[n]); });
+      var open = Object.keys(timbre).length > 0;
+      document.getElementById("adv-toggle").classList.toggle("open", open);
+      document.getElementById("adv-grid").classList.toggle("hidden", !open);
+    }
+    function optionLabel(id, value) {
+      var opts = Array.prototype.slice.call(document.getElementById(id).options);
+      var match = opts.filter(function(o) { return o.value === value; })[0];
+      return match ? match.textContent : value;
+    }
+    function describeFilters(e) {
+      var parts = [];
+      Object.keys(FILTER_FIELDS).forEach(function(k) {
+        if (!e[k] || k === "bpmMax" && e.bpmMin) return;
+        if (k === "bpmMin") parts.push(e.bpmMax ? e.bpmMin + "–" + e.bpmMax + " BPM" : "≥ " + e.bpmMin + " BPM");
+        else if (k === "bpmMax") parts.push("≤ " + e.bpmMax + " BPM");
+        else if (k === "subcategory") parts.push(e[k]);
+        else if (k === "sortBy") parts.push("sorted by " + optionLabel("sortby", e[k]).toLowerCase());
+        else parts.push(optionLabel(FILTER_FIELDS[k], e[k]));
+      });
+      var timbre = e.timbre || {};
+      TIMBRE.forEach(function(n) { if (timbre[n]) parts.push(n + " " + timbre[n]); });
+      return parts.join(" · ");
+    }
+    function showHistory() { stopPreview(); renderHistory(); showPage("page-history"); }
+    function renderHistory() {
+      var list = document.getElementById("history-list");
+      list.innerHTML = "";
+      HISTORY.forEach(function(e) {
+        var item = document.createElement("button");
+        item.className = "history-item";
+        item.textContent = e.query;
+        var filters = describeFilters(e);
+        if (filters) {
+          var sub = document.createElement("div");
+          sub.className = "history-filters";
+          sub.textContent = filters;
+          item.appendChild(sub);
+        }
+        item.title = e.query + (filters ? "\n" + filters : "");
+        item.onclick = function() {
+          restoreSearch(e);
+          backToSearch();
+          startSearch();
+        };
+        list.appendChild(item);
+      });
+      list.classList.toggle("hidden", HISTORY.length === 0);
+      document.getElementById("history-empty").classList.toggle("hidden", HISTORY.length > 0);
+      document.getElementById("clear-history-btn").disabled = HISTORY.length === 0;
+    }
+    function clearHistory() { HISTORY = []; renderHistory(); }
 
     // ── Attributions ──────────────────────────────────────────────────
     var IMPORTS = [];
@@ -1406,6 +1564,8 @@
     });
     populateFilters();
     IMPORTS = Array.isArray(INITIAL_DATA.imports) ? INITIAL_DATA.imports : [];
+    HISTORY = Array.isArray(INITIAL_DATA.history) ? INITIAL_DATA.history : [];
+    MAX_HISTORY = INITIAL_DATA.maxHistory || MAX_HISTORY;
     SESSION_ID = INITIAL_DATA.sessionId || "";
     document.getElementById("about-version").textContent = INITIAL_DATA.version || "";
     updateAuthUI();

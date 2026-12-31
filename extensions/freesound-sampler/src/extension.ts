@@ -13,13 +13,16 @@ import {
   type Handle,
 } from "@ableton-extensions/sdk";
 import dialogHtml from "./dialog.html";
+import { MAX_HISTORY, loadHistory, saveHistory } from "./history.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type ExtensionContext = ReturnType<typeof initialize<"1.0.0">>;
 
 // Dialog results are a discriminated union on _action.
-type DialogResult =
+// Every result also carries the search history: the dialog can only send data when it closes.
+type DialogResult = { _history?: unknown } & (
+  | { _action: "cancel" }
   | { _action: "oauth_start" }
   | { _action: "oauth_logout" }
   | {
@@ -34,7 +37,8 @@ type DialogResult =
       soundPageUrl: string;
       type: string;
       _apiKey: string;
-    };
+    }
+);
 
 interface FreesoundTokens {
   access_token: string;
@@ -69,7 +73,7 @@ function isArrangementSelection(arg: unknown): arg is ArrangementSelectionArg {
 }
 
 // ── Version ───────────────────────────────────────────────────────────────────
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 
 // ── OAuth constants ────────────────────────────────────────────────────────────
 // TODO: Replace with the client_id from your registered Public Freesound app.
@@ -783,13 +787,15 @@ export async function activate(activation: ActivationContext) {
         const initData = {
           savedApiKey,
           imports,
+          history: await loadHistory(storageDir),
+          maxHistory: MAX_HISTORY,
           sessionId,
           loggedIn: !!accessToken,
           accessToken: accessToken ?? null,
           version: VERSION,
         };
-        const initScript = `<script>window.INITIAL_DATA=${JSON.stringify(initData).replace(/<\/script>/gi, "<\\/script>")};<\/script>`;
-        const html = dialogHtml.replace("</head>", initScript + "</head>");
+        const initScript = `<script>window.INITIAL_DATA=${JSON.stringify(initData).replace(/</g, "\\u003c")};<\/script>`;
+        const html = dialogHtml.replace("</head>", () => initScript + "</head>"); // function: a "$" in the data stays literal
 
         let raw: string;
         try {
@@ -813,6 +819,15 @@ export async function activate(activation: ActivationContext) {
           return;
         }
         if (!result) return;
+
+        if (result._history) {
+          try {
+            await saveHistory(storageDir, result._history);
+          } catch (err) {
+            console.error("[freesound-sampler] Could not save search history:", err);
+          }
+        }
+        if (result._action === "cancel") return;
 
         if (result._action === "oauth_start") {
           const success = await runOAuthFlow(context, storageDir);
