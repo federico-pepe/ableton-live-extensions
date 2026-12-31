@@ -32,8 +32,8 @@ other models for full mixes. Drums are written as General MIDI drum notes on an 
 | Model | Output | Download | Speed (processing time ÷ clip length, rough, Apple-silicon laptop) | License |
 |---|---|---|---|---|
 | Basic Pitch | one polyphonic track with pitch bend | bundled, works offline | not measured | Apache-2.0 |
-| Dettato | one pitched track, plus drums | ~130 MB | ~2× (estimate) | Apache-2.0 |
-| Dettato + Instruments | one track per instrument, plus drums | ~245 MB | ~2.5× | Apache-2.0 |
+| Dettato | one pitched track, plus drums | ~150 MB | ~3× (estimate) | Apache-2.0 |
+| Dettato + Instruments | one track per instrument, plus drums | ~182 MB | ~4× | Apache-2.0 |
 | MuScriptor Small | one track per instrument, plus drums | ~132 MB | ~0.3× | weights CC BY-NC 4.0 (non-commercial) |
 | MuScriptor Medium | same, usually more accurate | ~340 MB | ~0.5× | weights CC BY-NC 4.0 (non-commercial) |
 
@@ -49,20 +49,24 @@ License: [Apache-2.0](https://github.com/spotify/basic-pitch/blob/main/LICENSE).
 
 [Dettato](https://huggingface.co/kobimusic/dettato) (code: [kobimusic/dettato](https://github.com/kobimusic/dettato)) is a
 small transcriber, about 15 million parameters, for the 88 piano keys with two voices per key. Its timing and pitch are very
-accurate on pitched material. It comes with two companion models:
+accurate on pitched material. It comes with three companion models:
 
 - [dettato-drums](https://huggingface.co/kobimusic/dettato-drums) finds drum-kit and orchestral-percussion hits. It needs a
   source recorded at 40 kHz or more. At a lower rate the drum track is skipped.
+- [dettato-evidence](https://huggingface.co/kobimusic/dettato-evidence) repairs the transcriber's notes (described below).
 - [dettato-grouper](https://huggingface.co/kobimusic/dettato-grouper) assigns every transcribed note to one of 73
   instruments.
 
 **Dettato** writes one pitched track (`Notes`) plus `Drums`. **Dettato + Instruments** also runs the grouper, so the notes
 are split into one track per instrument. It clusters the notes by timbre and names each cluster after its most likely
-instrument. The extension leaves out Dettato's final "evidence repairer" pass, which removes wrong notes and fixes timing. Its
-authors measured the repairer at about +0.3 on a composite score of 59. The extension follows the reference otherwise: windows
-hop 2 s, and the grouper reads the states of every other window. Silent windows are skipped.
+instrument. Dettato's [evidence repairer](https://huggingface.co/kobimusic/dettato-evidence) runs on the transcriber's notes before anything
+else. It reads each note together with the transcriber's own evidence (its probability maps around the note and its hidden
+state) and drops wrong notes, corrects onsets and ends, and adds missed notes. The authors measured it at about +0.3 on a
+composite score of 59. The extension follows the reference otherwise: windows hop 2 s, and the grouper reads the states of
+every other window. Silent windows are skipped. The repairer's evidence vector and its decoding are ported to TypeScript and
+have not been compared number by number with the reference.
 
-License: all three Dettato models are [Apache-2.0](https://huggingface.co/kobimusic/dettato), © KobiMusic.
+License: all four Dettato models are [Apache-2.0](https://huggingface.co/kobimusic/dettato), © KobiMusic.
 
 The ONNX conversions used here are hosted at [fpp-ableton/dettato-onnx](https://huggingface.co/fpp-ableton/dettato-onnx).
 They contain the original weights, unchanged. The graphs were changed only so they can run without PyTorch. The repository's
@@ -98,7 +102,7 @@ That is a format conversion only, with no retraining, and it carries the same CC
    [ONNX Runtime](https://onnxruntime.ai/) (`onnxruntime-node`, MIT license). Nothing is sent anywhere except the model
    download. No Python is needed.
    - *Dettato* cuts the audio into 8 s windows, averages the overlapping predictions, and picks note onsets and offsets from the
-     result.
+     result. The evidence repairer then edits those notes.
    - *Dettato + Instruments* collects the transcriber's internal states in the same pass. It then groups the notes with the
      grouper network in 24 s windows and names the groups.
    - *MuScriptor* processes 5 s chunks one after the other. A decoder produces note tokens for each chunk. Notes that are still

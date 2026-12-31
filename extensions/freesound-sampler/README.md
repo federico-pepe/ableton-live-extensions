@@ -3,7 +3,7 @@
 ![Freesound Sampler](../../images/Ableton%20Extension%20-%20FreeSound%20Sampler.png)
 ![Freesound Sampler 2](../../images/Ableton%20Extension%20-%20FreeSound%20Sampler%202.png)
 
-[⬇️ Download](../../download/Freesound-Sampler-1.2.0.ablx)
+[⬇️ Download](../../download/Freesound-Sampler-1.3.0.ablx)
 
 Search Freesound and download sounds directly into your Ableton Live tracks.
 
@@ -21,6 +21,7 @@ Search Freesound and download sounds directly into your Ableton Live tracks.
 - **Traceable imports** — Clip names and downloaded files carry the Freesound sound ID and license (e.g. `Kick [FS#12345 · CC-BY]`)
 - **Attribution helper** — The **Attributions** view lists imported sounds and offers a one-click **Copy attribution text** for crediting creators
 - **Inspire Me** — Click **Inspire Me** to pick a random search term and instantly discover unexpected sounds
+- **Search history** — Open **History** to repeat one of your latest 15 searches, filters included, with one click, or clear the full list
 - **Cached downloads** — Already downloaded a sound? The local file is reused automatically
 
 > Tip: Key, BPM and timbre rely on Freesound's audio analysis, so they only match analyzed sounds and work best combined with a Category.
